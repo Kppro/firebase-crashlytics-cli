@@ -27,8 +27,8 @@ async function buildClient(options: {
   app?: string;
 }): Promise<CrashlyticsClient> {
   const project = await resolveProject(options.project);
-  const appId = await resolveApp(options.app, project.projectNumber);
-  return new CrashlyticsClient(project.projectNumber, appId);
+  const appId = await resolveApp(options.app, project.projectNumber, project.projectId);
+  return new CrashlyticsClient(project.projectNumber, appId, project.projectId);
 }
 
 /**
@@ -214,11 +214,12 @@ issuesCommand
     ) => {
       try {
         const client = await buildClient(options);
+        const resolvedIssueId = await client.resolveIssueId(issueId);
 
         // Fetch issue details and latest event in parallel
         const [issue, eventsResponse] = await Promise.all([
-          client.getIssue(issueId),
-          client.listEvents({ issueId, pageSize: 1 }),
+          client.getIssue(resolvedIssueId),
+          client.listEvents({ issueId: resolvedIssueId, pageSize: 1 }),
         ]);
 
         // JSON output
@@ -294,8 +295,9 @@ issuesCommand
     ) => {
       try {
         const client = await buildClient(options);
-        await client.updateIssue(issueId, "CLOSED");
-        console.log(c.green(`Issue ${issueId} has been closed.`));
+        const resolvedIssueId = await client.resolveIssueId(issueId);
+        await client.updateIssue(resolvedIssueId, "CLOSED");
+        console.log(c.green(`Issue ${resolvedIssueId} has been closed.`));
       } catch (err: unknown) {
         const error = err as Error;
         outputError(error.message);
@@ -318,8 +320,9 @@ issuesCommand
     ) => {
       try {
         const client = await buildClient(options);
-        await client.updateIssue(issueId, "MUTED");
-        console.log(c.green(`Issue ${issueId} has been muted.`));
+        const resolvedIssueId = await client.resolveIssueId(issueId);
+        await client.updateIssue(resolvedIssueId, "MUTED");
+        console.log(c.green(`Issue ${resolvedIssueId} has been muted.`));
       } catch (err: unknown) {
         const error = err as Error;
         outputError(error.message);
@@ -342,8 +345,9 @@ issuesCommand
     ) => {
       try {
         const client = await buildClient(options);
-        await client.updateIssue(issueId, "OPEN");
-        console.log(c.green(`Issue ${issueId} has been reopened.`));
+        const resolvedIssueId = await client.resolveIssueId(issueId);
+        await client.updateIssue(resolvedIssueId, "OPEN");
+        console.log(c.green(`Issue ${resolvedIssueId} has been reopened.`));
       } catch (err: unknown) {
         const error = err as Error;
         outputError(error.message);

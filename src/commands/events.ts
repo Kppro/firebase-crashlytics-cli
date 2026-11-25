@@ -87,8 +87,8 @@ eventsCommand
     try {
       // Resolve project and app
       const project = await resolveProject(options.project);
-      const appId = await resolveApp(options.app, project.projectNumber);
-      const client = new CrashlyticsClient(project.projectNumber, appId);
+      const appId = await resolveApp(options.app, project.projectNumber, project.projectId);
+      const client = new CrashlyticsClient(project.projectNumber, appId, project.projectId);
 
       // The events endpoint requires filter.issue.id
       if (!options.issue) {
@@ -133,7 +133,10 @@ eventsCommand
         filters.versionDisplayNames = await client.resolveVersionDisplayNames([options.version]);
       }
 
-      filters.issueId = options.issue;
+      filters.issueId = await client.resolveIssueId(options.issue, {
+        intervalStartTime: filters.intervalStartTime,
+        intervalEndTime: filters.intervalEndTime,
+      });
 
       if (options.device) {
         filters.deviceDisplayNames = [options.device];
@@ -215,8 +218,8 @@ eventsCommand
     try {
       // Resolve project and app
       const project = await resolveProject(options.project);
-      const appId = await resolveApp(options.app, project.projectNumber);
-      const client = new CrashlyticsClient(project.projectNumber, appId);
+      const appId = await resolveApp(options.app, project.projectNumber, project.projectId);
+      const client = new CrashlyticsClient(project.projectNumber, appId, project.projectId);
 
       // Fetch event details
       const response = await client.batchGetEvents([eventName]);

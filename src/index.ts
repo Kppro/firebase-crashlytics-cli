@@ -8,6 +8,14 @@ import { reportsCommand } from "./commands/reports.js";
 import { projectsCommand } from "./commands/projects.js";
 import { setCommand } from "./commands/set.js";
 
+// Exit cleanly when piped to commands like `head` that close stdout early.
+process.stdout.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EPIPE") {
+    process.exit(0);
+  }
+  throw err;
+});
+
 const program = new Command();
 
 program

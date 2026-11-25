@@ -91,11 +91,12 @@ async function buildFilters(options: ReportOptions, client?: CrashlyticsClient):
 async function resolveClient(options: ReportOptions): Promise<{
   client: CrashlyticsClient;
   projectNumber: string;
+  appId: string;
 }> {
   const project = await resolveProject(options.project);
-  const appId = await resolveApp(options.app, project.projectNumber);
-  const client = new CrashlyticsClient(project.projectNumber, appId);
-  return { client, projectNumber: project.projectNumber };
+  const appId = await resolveApp(options.app, project.projectNumber, project.projectId);
+  const client = new CrashlyticsClient(project.projectNumber, appId, project.projectId);
+  return { client, projectNumber: project.projectNumber, appId };
 }
 
 /**
@@ -315,7 +316,7 @@ addCommonOptions(
   )
   .action(async (options: DeviceReportOptions) => {
     try {
-      const { client, projectNumber } = await resolveClient(options);
+      const { client, projectNumber, appId } = await resolveClient(options);
       const filters = await buildFilters(options, client);
 
       // Determine the report name based on platform
@@ -333,7 +334,6 @@ addCommonOptions(
         }
       } else {
         // Auto-detect from the resolved app
-        const appId = await resolveApp(options.app, projectNumber);
         const platform = await detectAppPlatform(appId, projectNumber);
         if (platform === "IOS") {
           reportName = "TOP_APPLE_DEVICES";

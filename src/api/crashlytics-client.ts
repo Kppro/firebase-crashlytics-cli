@@ -234,10 +234,65 @@ export class CrashlyticsApiError extends Error {
 export class CrashlyticsClient {
   private readonly projectNumber: string;
   private readonly appId: string;
+  private readonly projectId?: string;
 
-  constructor(projectNumber: string, appId: string) {
+  constructor(projectNumber: string, appId: string, projectId?: string) {
     this.projectNumber = projectNumber;
     this.appId = appId;
+    this.projectId = projectId;
+  }
+
+  private get projectLabel(): string {
+    return this.projectId
+      ? `${this.projectId} (${this.projectNumber})`
+      : this.projectNumber;
+  }
+
+  /**
+   * Normalizes time interval filters for the Crashlytics v1alpha API.
+   * The API returns 400 INVALID_ARGUMENT if start_time is sent without end_time,
+   * or if end_time is sent without start_time, or if start_time >= end_time.
+   */
+  private normalizeInterval(
+    startTime?: string,
+    endTime?: string,
+  ): { startTime?: string; endTime?: string } {
+    if (!startTime && !endTime) {
+      return {};
+    }
+    if (!startTime && endTime) {
+      throw new Error(
+        "The --to option requires --from to specify the start of the time range (e.g. `--from 7d --to 1d`).",
+      );
+    }
+    const resolvedEnd = endTime ?? new Date().toISOString();
+    const startMs = Date.parse(startTime!);
+    const endMs = Date.parse(resolvedEnd);
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && startMs >= endMs) {
+      throw new Error(
+        `Invalid time range: --from (${startTime}) must be earlier than --to (${resolvedEnd}).`,
+      );
+    }
+    return { startTime, endTime: resolvedEnd };
+  }
+
+  /**
+   * Formats a Google API JSON error body into a compact message.
+   */
+  private extractApiErrorMessage(errorBody: string): string {
+    try {
+      const parsed = JSON.parse(errorBody) as {
+        error?: { message?: string; status?: string };
+      };
+      if (parsed.error?.message) {
+        return parsed.error.status
+          ? `${parsed.error.message} (${parsed.error.status})`
+          : parsed.error.message;
+      }
+    } catch {
+      // Fall back to raw text
+    }
+    return errorBody.trim() || "Unknown error";
   }
 
   /**
@@ -312,6 +367,23 @@ export class CrashlyticsClient {
       const errorBody = await response.text();
 
       switch (response.status) {
+        case 400: {
+          const apiMsg = this.extractApiErrorMessage(errorBody);
+          const queryEntries = Array.from(url.searchParams.entries())
+            .map(([k, v]) => `${k}=${v}`)
+            .join(", ");
+          const details = queryEntries ? ` [params: ${queryEntries}]` : "";
+          throw new CrashlyticsApiError(
+            `Crashlytics API error (400): ${apiMsg}\n` +
+              `  Context: project=${this.projectLabel}, app=${this.appId}, endpoint=${method} ${path}${details}\n` +
+              `  Common causes:\n` +
+              `  - --project and --app belong to different Firebase projects (run \`fcc apps list --project <id>\`)\n` +
+              `  - --from / --to interval is invalid or exceeds the 90-day Crashlytics retention window\n` +
+              `  - --issue ID or filter value is invalid for this app`,
+            400,
+            response.statusText,
+          );
+        }
         case 401:
           throw new CrashlyticsApiError(
             "Authentication failed. Your access token is invalid or expired. Try running `firebase login` again.",
@@ -326,7 +398,7 @@ export class CrashlyticsClient {
           );
         case 404:
           throw new CrashlyticsApiError(
-            `Resource not found. Verify that project "${this.projectNumber}" and app "${this.appId}" exist and are correct.`,
+            `Resource not found. Verify that project "${this.projectLabel}" and app "${this.appId}" exist and the issue/event ID is valid for this app.`,
             404,
             response.statusText,
           );
@@ -400,10 +472,14 @@ export class CrashlyticsClient {
       {};
 
     if (filters) {
-      if (filters.intervalStartTime)
-        queryParams["filter.interval.start_time"] = filters.intervalStartTime;
-      if (filters.intervalEndTime)
-        queryParams["filter.interval.end_time"] = filters.intervalEndTime;
+      const interval = this.normalizeInterval(
+        filters.intervalStartTime,
+        filters.intervalEndTime,
+      );
+      if (interval.startTime)
+        queryParams["filter.interval.start_time"] = interval.startTime;
+      if (interval.endTime)
+        queryParams["filter.interval.end_time"] = interval.endTime;
       if (filters.versionDisplayNames)
         queryParams["filter.version.display_names"] =
           filters.versionDisplayNames;
@@ -463,10 +539,14 @@ export class CrashlyticsClient {
       {};
 
     if (filters) {
-      if (filters.intervalStartTime)
-        queryParams["filter.interval.start_time"] = filters.intervalStartTime;
-      if (filters.intervalEndTime)
-        queryParams["filter.interval.end_time"] = filters.intervalEndTime;
+      const interval = this.normalizeInterval(
+        filters.intervalStartTime,
+        filters.intervalEndTime,
+      );
+      if (interval.startTime)
+        queryParams["filter.interval.start_time"] = interval.startTime;
+      if (interval.endTime)
+        queryParams["filter.interval.end_time"] = interval.endTime;
       if (filters.versionDisplayNames)
         queryParams["filter.version.display_names"] =
           filters.versionDisplayNames;
@@ -492,6 +572,87 @@ export class CrashlyticsClient {
       "GET",
       `${this.resourcePath}/reports/${apiReportName}`,
       { queryParams },
+    );
+  }
+
+  /**
+   * Resolves a full or short (prefix) Crashlytics issue ID to its full 32-character hex ID.
+   *
+   * - Full 32-char hex IDs are returned immediately without extra API calls.
+   * - Short prefixes (e.g. "032144d1" or truncated table output "032144d1...") are looked up
+   *   via TOP_ISSUES (first with the requested interval, then falling back to an 89-day window).
+   */
+  async resolveIssueId(
+    issueId: string,
+    interval?: Pick<ReportFilters, "intervalStartTime" | "intervalEndTime">,
+  ): Promise<string> {
+    const cleaned = issueId.trim().replace(/(?:\.\.\.|…)+$/, "");
+
+    if (/^[0-9a-f]{32}$/i.test(cleaned)) {
+      return cleaned.toLowerCase();
+    }
+
+    if (!/^[0-9a-f]{4,31}$/i.test(cleaned)) {
+      throw new Error(
+        `Invalid issue ID "${issueId}". Expected a 32-character hex Crashlytics issue ID or a hex prefix (at least 4 characters).\n` +
+          `Run \`fcc issues list\` to see available issue IDs.`,
+      );
+    }
+
+    const prefix = cleaned.toLowerCase();
+    const matchesById = new Map<string, Issue>();
+
+    const collectMatches = (groups: ReportGroup[] | undefined): void => {
+      for (const group of groups ?? []) {
+        const issue = group.issue;
+        if (issue?.id && issue.id.toLowerCase().startsWith(prefix)) {
+          matchesById.set(issue.id, issue);
+        }
+      }
+    };
+
+    // 1. Try with caller-provided interval (or API default window)
+    const initialReport = await this.getReport(
+      "TOP_ISSUES",
+      interval?.intervalStartTime
+        ? {
+            intervalStartTime: interval.intervalStartTime,
+            intervalEndTime: interval.intervalEndTime,
+          }
+        : undefined,
+    );
+    collectMatches(initialReport.groups);
+
+    // 2. If not found yet, widen search to 89 days (within 90-day Crashlytics retention)
+    if (matchesById.size === 0) {
+      const now = new Date();
+      const start = new Date(now.getTime() - 89 * 24 * 60 * 60 * 1000);
+      const wideReport = await this.getReport("TOP_ISSUES", {
+        intervalStartTime: start.toISOString(),
+        intervalEndTime: now.toISOString(),
+      });
+      collectMatches(wideReport.groups);
+    }
+
+    const matches = Array.from(matchesById.values());
+
+    if (matches.length === 1) {
+      return matches[0].id;
+    }
+
+    if (matches.length > 1) {
+      const list = matches
+        .map((m) => `  - ${m.id}  ${m.title}`)
+        .join("\n");
+      throw new Error(
+        `Ambiguous issue ID prefix "${issueId}" matches ${matches.length} issues in project ${this.projectLabel} / app ${this.appId}:\n` +
+          `${list}\nSpecify a longer prefix or the full 32-character ID.`,
+      );
+    }
+
+    throw new Error(
+      `No issue matching prefix "${issueId}" found in project ${this.projectLabel} / app ${this.appId} (searched up to 89 days).\n` +
+        `Check that --project and --app match the target environment (e.g. dev vs prod) or run \`fcc issues list\`.`,
     );
   }
 

@@ -263,33 +263,73 @@ export async function listApps(projectNumber: string): Promise<FirebaseApp[]> {
 }
 
 /**
+ * Parses a Firebase App ID of the form `1:<projectNumber>:<platform>:<hash>`.
+ * Returns null if the string does not match the canonical Firebase App ID format.
+ */
+export function parseFirebaseAppId(appId: string): {
+  projectNumber: string;
+  platform: "ANDROID" | "IOS" | "WEB";
+} | null {
+  const match = appId.match(/^1:(\d+):(android|ios|web):/i);
+  if (!match) return null;
+  return {
+    projectNumber: match[1],
+    platform: match[2].toUpperCase() as "ANDROID" | "IOS" | "WEB",
+  };
+}
+
+/**
  * Resolves the Firebase app ID.
  *
  * Resolution order:
  * 1. Explicit `appIdOrFlag` parameter (from --app flag)
- * 2. Local `.fcc.json` config
- * 3. List apps from the project and take the first one
+ * 2. Local `.fcc.json` config (only if it belongs to the resolved project)
+ * 3. List apps from the project (preferring the platform from `.fcc.json` if available)
  *
  * @param appIdOrFlag - Explicit app ID from --app flag.
- * @param projectNumber - The Firebase project number (required if listing apps).
+ * @param projectNumber - The Firebase project number (required if listing apps or validating).
+ * @param projectId - Optional Firebase project ID (for clearer error messages).
  * @returns The resolved app ID.
  */
 export async function resolveApp(
   appIdOrFlag?: string,
   projectNumber?: string,
+  projectId?: string,
 ): Promise<string> {
   // 1. Explicit flag
   if (appIdOrFlag) {
+    if (projectNumber) {
+      const parsed = parseFirebaseAppId(appIdOrFlag);
+      if (parsed && parsed.projectNumber !== projectNumber) {
+        const projectLabel = projectId
+          ? `"${projectId}" (project number ${projectNumber})`
+          : `project number ${projectNumber}`;
+        throw new Error(
+          `App ID "${appIdOrFlag}" belongs to project number ${parsed.projectNumber}, ` +
+            `which does not match resolved project ${projectLabel}. ` +
+            `Pass a matching --app for this project (run \`fcc apps list${projectId ? ` --project ${projectId}` : ""}\`).`,
+        );
+      }
+    }
     return appIdOrFlag;
   }
 
   // 2. Try local .fcc.json config (set via `fcc set app`)
   const config = await readConfig();
+  let preferredPlatform: "ANDROID" | "IOS" | undefined;
   if (config?.app) {
-    return config.app;
+    const parsedConfigApp = parseFirebaseAppId(config.app);
+    if (!projectNumber || !parsedConfigApp || parsedConfigApp.projectNumber === projectNumber) {
+      return config.app;
+    }
+    // Config app belongs to a different project (e.g. --project overrode .fcc.json):
+    // ignore the mismatched app ID, but remember its platform when auto-selecting below.
+    if (parsedConfigApp.platform === "ANDROID" || parsedConfigApp.platform === "IOS") {
+      preferredPlatform = parsedConfigApp.platform;
+    }
   }
 
-  // 3. List apps and pick the first one
+  // 3. List apps and pick the best matching one
   if (!projectNumber) {
     throw new Error(
       "Could not determine the Firebase app. Provide --app <appId>, " +
@@ -301,9 +341,16 @@ export async function resolveApp(
 
   if (apps.length === 0) {
     throw new Error(
-      `No apps found in Firebase project "${projectNumber}". ` +
+      `No apps found in Firebase project "${projectId ?? projectNumber}". ` +
         "Register an app in the Firebase Console first.",
     );
+  }
+
+  if (preferredPlatform) {
+    const matchingPlatform = apps.find((a) => a.platform === preferredPlatform);
+    if (matchingPlatform) {
+      return matchingPlatform.appId;
+    }
   }
 
   // Take the first app

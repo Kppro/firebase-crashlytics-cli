@@ -26,10 +26,11 @@ notesCommand
     ) => {
       try {
         const project = await resolveProject(options.project);
-        const appId = await resolveApp(options.app, project.projectNumber);
-        const client = new CrashlyticsClient(project.projectNumber, appId);
+        const appId = await resolveApp(options.app, project.projectNumber, project.projectId);
+        const client = new CrashlyticsClient(project.projectNumber, appId, project.projectId);
+        const resolvedIssueId = await client.resolveIssueId(issueId);
 
-        const response = await client.listNotes(issueId);
+        const response = await client.listNotes(resolvedIssueId);
         const notes = response.notes ?? [];
 
         if (notes.length === 0) {
@@ -102,10 +103,11 @@ notesCommand
     ) => {
       try {
         const project = await resolveProject(options.project);
-        const appId = await resolveApp(options.app, project.projectNumber);
-        const client = new CrashlyticsClient(project.projectNumber, appId);
+        const appId = await resolveApp(options.app, project.projectNumber, project.projectId);
+        const client = new CrashlyticsClient(project.projectNumber, appId, project.projectId);
+        const resolvedIssueId = await client.resolveIssueId(issueId);
 
-        const note = await client.createNote(issueId, body);
+        const note = await client.createNote(resolvedIssueId, body);
 
         console.log(
           c.green(
@@ -150,10 +152,11 @@ notesCommand
         }
 
         const project = await resolveProject(options.project);
-        const appId = await resolveApp(options.app, project.projectNumber);
-        const client = new CrashlyticsClient(project.projectNumber, appId);
+        const appId = await resolveApp(options.app, project.projectNumber, project.projectId);
+        const client = new CrashlyticsClient(project.projectNumber, appId, project.projectId);
+        const resolvedIssueId = await client.resolveIssueId(issueId);
 
-        await client.deleteNote(issueId, noteId);
+        await client.deleteNote(resolvedIssueId, noteId);
 
         console.log(
           c.green(
