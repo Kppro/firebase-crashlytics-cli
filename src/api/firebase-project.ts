@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { getAccessToken } from "../auth/firebase-auth.js";
+import { ACCOUNT_HINT, getAccessToken } from "../auth/firebase-auth.js";
 import { readConfig } from "../utils/config.js";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -90,7 +90,7 @@ async function firebaseApiGet<T>(path: string): Promise<T> {
         );
       case 403:
         throw new Error(
-          "Access denied. You do not have permission to access this Firebase project.",
+          `Access denied. You do not have permission to access this Firebase project. ${ACCOUNT_HINT}`,
         );
       case 404:
         throw new Error(

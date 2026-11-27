@@ -5,6 +5,7 @@ import { join } from "node:path";
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface FccConfig {
+  account?: string;
   project?: string;
   projectId?: string;
   projectNumber?: string;
@@ -17,6 +18,7 @@ export interface FccConfig {
 
 /** Known config keys with their expected types. */
 export const KNOWN_CONFIG_KEYS: Record<string, "string" | "number"> = {
+  account: "string",
   project: "string",
   projectId: "string",
   projectNumber: "string",

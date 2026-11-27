@@ -1,4 +1,4 @@
-import { getAccessToken } from "../auth/firebase-auth.js";
+import { ACCOUNT_HINT, getAccessToken } from "../auth/firebase-auth.js";
 
 // ─── Base URL ───────────────────────────────────────────────────────────────
 
@@ -392,7 +392,7 @@ export class CrashlyticsClient {
           );
         case 403:
           throw new CrashlyticsApiError(
-            "Access denied. You do not have permission to access this resource. Check that your account has the required Firebase Crashlytics permissions.",
+            `Access denied. You do not have permission to access this resource. Check that your account has the required Firebase Crashlytics permissions. ${ACCOUNT_HINT}`,
             403,
             response.statusText,
           );

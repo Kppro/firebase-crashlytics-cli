@@ -41,6 +41,22 @@ firebase login
 
 `fcc` reads the OAuth token stored by `firebase login` — no additional authentication setup needed.
 
+### Several Google accounts
+
+`fcc` uses the default account of `firebase login`. To read a project owned by
+another account, sign that account in once with `firebase login:add`, then pick
+it per command, without changing the default account of the Firebase CLI:
+
+```bash
+fcc issues list --account other@example.com --project other-project
+fcc config set account other@example.com   # default for this directory (.fcc.json)
+```
+
+Order: `--account`, then the `account` key of `.fcc.json`, then
+`~/.config/fcc/config.json`, then the default account. If Google asks the account
+to sign in again (`invalid_rapt`, Google Workspace session length), run
+`firebase login:add` and choose the same account: its tokens are replaced.
+
 ## Quick start
 
 ```bash
